@@ -163,4 +163,3 @@ cython_debug/
 evaluation_results/
 logs/
 test.sh
-input_data.jsonl
