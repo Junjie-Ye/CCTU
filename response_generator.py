@@ -103,7 +103,9 @@ def sample_process(sample, args):
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument('--model', type=str, required=True, choices=["GPT-5.2", "GPT-5.1", "OpenAI o3",
-                        "Claude Opus 4.6", "Gemini 3 Pro", "Seed-2.0-Pro", "Qwen3.5-Plus", "DeepSeek-V3.2", "Kimi K2.5"])
+                        "Claude Opus 4.6", "Gemini 3 Pro", "Seed-2.0-Pro", "Qwen3.5-Plus", "Qwen3.8-27B", "DeepSeek-V3.2", "Kimi K2.5"])
+    parser.add_argument('--served_model', type=str, default=None,
+                        help='Model ID exposed by your inference server (Qwen3.8-27B only; defaults to --model)')
     parser.add_argument('--user', type=str, default=None)
     parser.add_argument('--api_key', type=str, default=None)
     parser.add_argument('--base_url', type=str, default=None)
@@ -118,7 +120,12 @@ def parse_args():
     parser.add_argument('--start_id', type=int, default=0)
     parser.add_argument('--end_id', type=int, default=-1)
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.model == "Qwen3.8-27B" and not args.base_url:
+        parser.error("--base_url is required for Qwen3.8-27B")
+    if args.served_model is not None and args.model != "Qwen3.8-27B":
+        parser.error("--served_model is only supported with --model Qwen3.8-27B")
+    return args
 
 
 def main():
@@ -154,7 +161,8 @@ def main():
         args.max_workers = len(process_data)
 
     args.client = client(model=args.model, user=args.user,
-                         api_key=args.api_key, base_url=args.base_url, thinking=args.thinking)
+                         api_key=args.api_key, base_url=args.base_url, thinking=args.thinking,
+                         served_model=args.served_model)
     print(
         f"Generating responses for {args.model}, length={len(process_data)}!")
 

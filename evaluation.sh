@@ -10,6 +10,10 @@ while [[ "$1" != "" ]]; do
             shift
             model=$1
             ;;
+        --served_model )
+            shift
+            served_model=$1
+            ;;
         --user )
             shift
             user=$1
@@ -71,6 +75,7 @@ done
 PY_ARGS=()
 
 [[ -n "$model" ]] && PY_ARGS+=(--model "$model")
+[[ -n "$served_model" ]] && PY_ARGS+=(--served_model "$served_model")
 [[ -n "$user" ]] && PY_ARGS+=(--user "$user")
 [[ -n "$api_key" ]] && PY_ARGS+=(--api_key "$api_key")
 [[ -n "$base_url" ]] && PY_ARGS+=(--base_url "$base_url")
@@ -92,7 +97,7 @@ EVAL_ARGS=()
 [[ -n "$input_dir" ]] && EVAL_ARGS+=(--input_dir "$input_dir")
 [[ -n "$output_dir" ]] && EVAL_ARGS+=(--input_response_data "$output_dir/response.jsonl")
 [[ -n "$output_dir" ]] && EVAL_ARGS+=(--output_file "$output_dir/eval_result.json")
-[[ -n "$repeat" ]] && PY_ARGS+=(--repeat "$repeat")
+[[ -n "$repeat" ]] && EVAL_ARGS+=(--repeat "$repeat")
 
 $overload && EVAL_ARGS+=(--overload)
 $detail && EVAL_ARGS+=(--detail)

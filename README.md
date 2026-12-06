@@ -61,7 +61,7 @@ Solving problems through tool use under explicit constraints constitutes a highl
 
 ### Requirement
 
-- Python 3.8+
+- Python 3.11+
 
 - Run the command to install the packages required.
   ```bash
@@ -76,6 +76,52 @@ Solving problems through tool use under explicit constraints constitutes a highl
     ```bash
     bash evaluation.sh --model $MODEL --user $USER --api_key $API_KEY --base_url $BASE_URL --output_dir $OUTPUT_DIR [--thinking]
     ```
+
+### Qwen3.8-27B
+
+Use an OpenAI-compatible Chat Completions server that returns structured
+`tool_calls` and accepts the Qwen/vLLM `chat_template_kwargs.enable_thinking`
+option. The server must have tool-call parsing configured for the model.
+See the [Qwen vLLM deployment guide](https://qwen.readthedocs.io/en/stable/deployment/vllm.html)
+for the API conventions.
+
+After installing the requirements and placing `input_data.jsonl` in `data/`,
+run a single-case smoke test from PowerShell:
+
+```powershell
+python response_generator.py `
+  --model "Qwen3.8-27B" `
+  --base_url "http://localhost:8000/v1" `
+  --output_dir "evaluation_results/qwen38" `
+  --repeat 1 `
+  --max_workers 1 `
+  --max_retries 2 `
+  --end_id 1
+```
+
+Replace the URL with your server's API base URL. By default, the request uses
+the exact model ID `Qwen3.8-27B`. If your server exposes a different ID, add
+`--served_model "your-server-model-id"` (use the ID returned by its `/v1/models`
+endpoint). Add `--api_key` if authentication is required; the key is sent
+unchanged and `--user` is not needed. Without a key, the client uses `EMPTY`.
+Add `--thinking` to send `enable_thinking: true`; otherwise it sends `false`.
+This setting requires support in both the server and the model's chat template.
+
+Remove `--end_id 1` to run the full dataset, resuming from the saved case.
+Use a different output directory when changing the model or thinking mode,
+because existing responses are skipped. Once the full run finishes, score it:
+
+```powershell
+python evaluation.py `
+  --input_response_data "evaluation_results/qwen38/response.jsonl" `
+  --output_file "evaluation_results/qwen38/eval_result.json" `
+  --repeat 1 `
+  --detail
+```
+
+The evaluator requires a complete dataset run and the same `--repeat` value
+as generation. The Bash wrapper also supports `--model Qwen3.8-27B`,
+`--base_url`, and `--served_model` for full runs.
 
 ## License
 

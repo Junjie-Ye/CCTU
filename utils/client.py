@@ -132,6 +132,29 @@ class Qwen:
         return responses
     
 
+class QwenInference:
+    """Qwen served through an OpenAI-compatible API with vLLM template options."""
+
+    def __init__(self, api_key, base_url, model="Qwen3.8-27B", thinking=False, timeout=3600):
+        if not base_url:
+            raise ValueError("Qwen3.8-27B requires --base_url pointing to your inference server (including /v1)")
+        self.client = OpenAI(api_key=api_key or "EMPTY", base_url=base_url)
+        self.model = model
+        self.thinking = thinking
+        self.timeout = timeout
+
+    def chat(self, messages, tools=None, **kwargs):
+        response = self.client.chat.completions.create(
+            model=self.model,
+            messages=messages,
+            tools=tools,
+            extra_body={"chat_template_kwargs": {"enable_thinking": self.thinking}},
+            timeout=self.timeout,
+            **kwargs,
+        )
+        return response.model_dump()
+
+
 class Deepseek:
     def __init__(self, user, api_key, base_url=None, model=None, thinking=True, timeout=3600):
         assert model in ["api_ali_deepseek-v3.2"], f"model {model} is not supported"
@@ -242,7 +265,9 @@ class Kimi:
         return responses
 
 
-def client(model, user, api_key, base_url=None, thinking=True):
+def client(model, user, api_key, base_url=None, thinking=True, served_model=None):
+    if served_model is not None and model != "Qwen3.8-27B":
+        raise ValueError("--served_model is only supported with --model Qwen3.8-27B")
     match model:
         case 'GPT-5.2':
             return GPT(user=user, api_key=api_key, base_url=base_url, model=f'api_azure_openai_gpt-5.2', thinking=thinking)
@@ -254,6 +279,8 @@ def client(model, user, api_key, base_url=None, thinking=True):
             return Doubao(user=user, api_key=api_key, base_url=base_url, model=f'api_doubao_doubao-seed-2-0-pro-260215', thinking=thinking)
         case 'Qwen3.5-Plus':
             return Qwen(user=user, api_key=api_key, base_url=base_url, model=f'api_ali_qwen3.5-plus', thinking=thinking)
+        case 'Qwen3.8-27B':
+            return QwenInference(api_key=api_key, base_url=base_url, model=served_model or model, thinking=thinking)
         case 'DeepSeek-V3.2':
             return Deepseek(user=user, api_key=api_key, base_url=base_url, model=f'api_ali_deepseek-v3.2', thinking=thinking)
         case 'Claude Opus 4.6':
