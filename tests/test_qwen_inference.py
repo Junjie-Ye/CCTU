@@ -4,8 +4,16 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 from threading import Thread
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
+
+import httpx
+from openai import AuthenticationError
+from response_generator import sample_process
+from utils.utils import iter_jsonl
 
 from utils.client import client
 
@@ -22,6 +30,8 @@ class QwenInferenceTests(unittest.TestCase):
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 cls.requests.append((self.path, self.headers['Authorization'], body))
+                if body['model'] == 'test/slow':
+                    time.sleep(0.5)
                 if any(msg['role'] == 'tool' for msg in body['messages']):
                     message = {'role': 'assistant', 'content': '42'}
                     finish_reason = 'stop'
@@ -43,7 +53,10 @@ class QwenInferenceTests(unittest.TestCase):
                 self.send_header('Content-Type', 'application/json')
                 self.send_header('Content-Length', str(len(response)))
                 self.end_headers()
-                self.wfile.write(response)
+                try:
+                    self.wfile.write(response)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    pass
 
             def log_message(self, *args):
                 pass
@@ -138,6 +151,49 @@ class QwenInferenceTests(unittest.TestCase):
         self.assertEqual(body['model'], 'api_ali_qwen3.5-plus')
         self.assertTrue(body['enable_thinking'])
         self.assertNotIn('chat_template_kwargs', body)
+
+    def test_request_timeout_is_honored(self):
+        from openai import APITimeoutError
+        inference = client('Qwen3.8-27B', None, None, self.base_url,
+                           served_model='test/slow', request_timeout=0.1)
+        inference.client.max_retries = 0
+        try:
+            with self.assertRaises(APITimeoutError):
+                inference.chat([{'role': 'user', 'content': 'test'}], tools=[])
+        finally:
+            inference.client.close()
+
+    def test_empty_responses_exhaust_retries(self):
+        sample = {'id': '0_0', 'messages': [], 'tools': '[]', 'constraints_list': []}
+        api = unittest.mock.Mock()
+        api.chat.return_value = {'choices': []}
+        args = SimpleNamespace(client=api, input_dir='data', max_retries=2, verbose=True)
+        with patch('response_generator.time.sleep'), patch('response_generator.tqdm.write'):
+            self.assertEqual(sample_process(sample, args), ('0_0', None))
+        self.assertEqual(api.chat.call_count, 2)
+
+    def test_authentication_errors_are_not_retried(self):
+        sample = {'id': '0_0', 'messages': [], 'tools': '[]', 'constraints_list': []}
+        api = unittest.mock.Mock()
+        api.chat.side_effect = AuthenticationError(
+            'Invalid key', response=httpx.Response(401, request=httpx.Request('POST', self.base_url)),
+            body=None,
+        )
+        args = SimpleNamespace(client=api, input_dir='data', max_retries=15, verbose=False)
+        with self.assertRaisesRegex(RuntimeError, 'HTTP 401'):
+            sample_process(sample, args)
+        self.assertEqual(api.chat.call_count, 1)
+
+    def test_mixed_legacy_and_utf8_responses_are_read_without_modification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'response.jsonl'
+            rows = [{'id': '0_0', 'content': 'caf\u00e9'}, {'id': '1_0', 'content': '\u6771\u4eac'}]
+            data = (json.dumps(rows[0], ensure_ascii=False) + '\n').encode('cp1252')
+            data += (json.dumps(rows[1], ensure_ascii=False) + '\n').encode('utf-8')
+            path.write_bytes(data)
+            with self.assertWarnsRegex(UserWarning, 'legacy cp1252'):
+                self.assertEqual(list(iter_jsonl(path, fallback_encoding='cp1252')), rows)
+            self.assertEqual(path.read_bytes(), data)
 
 
 if __name__ == '__main__':

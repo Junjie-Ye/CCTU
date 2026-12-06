@@ -3,6 +3,7 @@ set -e
 thinking=false
 overload=false
 detail=false
+verbose=false
 
 while [[ "$1" != "" ]]; do
     case $1 in
@@ -42,9 +43,13 @@ while [[ "$1" != "" ]]; do
             shift
             max_workers=$1
             ;;
-        --max_retiries )
+        --max_retries | --max_retiries )
             shift
-            max_retiries=$1
+            max_retries=$1
+            ;;
+        --request_timeout )
+            shift
+            request_timeout=$1
             ;;
         --start_id )
             shift
@@ -57,6 +62,9 @@ while [[ "$1" != "" ]]; do
         # -------- bool flags --------
         --thinking )
             thinking=true
+            ;;
+        --verbose )
+            verbose=true
             ;;
         --overload )
             overload=true
@@ -83,11 +91,24 @@ PY_ARGS=()
 [[ -n "$output_dir" ]] && PY_ARGS+=(--output_dir "$output_dir")
 [[ -n "$repeat" ]] && PY_ARGS+=(--repeat "$repeat")
 [[ -n "$max_workers" ]] && PY_ARGS+=(--max_workers "$max_workers")
+[[ -n "$max_retries" ]] && PY_ARGS+=(--max_retries "$max_retries")
+[[ -n "$request_timeout" ]] && PY_ARGS+=(--request_timeout "$request_timeout")
 
 $thinking && PY_ARGS+=(--thinking)
+$verbose && PY_ARGS+=(--verbose)
 
 printf 'Running: python response_generator.py'
-printf ' %q' "${PY_ARGS[@]}"
+# Do not echo API keys into terminal logs.
+hide_next=false
+for arg in "${PY_ARGS[@]}"; do
+    if $hide_next; then
+        printf ' %s' '[REDACTED]'
+        hide_next=false
+    else
+        printf ' %q' "$arg"
+        [[ "$arg" == "--api_key" ]] && hide_next=true
+    fi
+done
 printf '\n'
 
 python response_generator.py "${PY_ARGS[@]}"

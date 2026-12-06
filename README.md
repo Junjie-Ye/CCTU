@@ -91,12 +91,14 @@ run a single-case smoke test from PowerShell:
 ```powershell
 python response_generator.py `
   --model "Qwen3.8-27B" `
-  --base_url "http://localhost:8000/v1" `
+  --base_url $ENDPOINT `
   --output_dir "evaluation_results/qwen38" `
   --repeat 1 `
   --max_workers 1 `
   --max_retries 2 `
-  --end_id 1
+  --api_key $KEY`
+  --request_timeout 120 `
+  --verbose
 ```
 
 Replace the URL with your server's API base URL. By default, the request uses

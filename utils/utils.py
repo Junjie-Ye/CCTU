@@ -14,14 +14,24 @@
 
 
 import json
+import warnings
 from func_timeout import func_set_timeout, FunctionTimedOut
 from typing import Any, Dict, List, Iterator
 
 
-def iter_jsonl(path: str) -> Iterator[dict]:
-    with open(path, "r", encoding="utf-8") as f:
+def iter_jsonl(path: str, fallback_encoding=None) -> Iterator[dict]:
+    warned = False
+    with open(path, "rb") as f:
         for lineno, line in enumerate(f, start=1):
-            raw = line.rstrip("\n")
+            try:
+                raw = line.decode("utf-8").rstrip("\r\n")
+            except UnicodeDecodeError:
+                if fallback_encoding is None:
+                    raise
+                raw = line.decode(fallback_encoding).rstrip("\r\n")
+                if not warned:
+                    warnings.warn(f"Reading legacy {fallback_encoding} response lines in {path}", stacklevel=2)
+                    warned = True
             if not raw:
                 continue
             try:

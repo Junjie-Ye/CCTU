@@ -19,7 +19,7 @@ import json
 from tqdm import tqdm
 from numpy import std
 import re
-from utils.utils import build_tool_call_id2name, answer_verify
+from utils.utils import build_tool_call_id2name, answer_verify, iter_jsonl
 from copy import deepcopy
 
 
@@ -144,8 +144,7 @@ def main():
 
     tmp_data = {item['id']: item for item in data}
 
-    with open(args.input_response_data, 'r', encoding='utf-8') as f:
-        response_data = [json.loads(line) for line in f.readlines()]
+    response_data = list(iter_jsonl(args.input_response_data, fallback_encoding="cp1252"))
     assert len(data) == len(
         response_data), f"{len(data)} != {len(response_data)}"
 

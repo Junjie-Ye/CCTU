@@ -248,6 +248,7 @@ class Kimi:
         )
         self.model = model
         self.thinking = thinking
+        self.timeout = timeout
 
     def chat(self, messages, tools=None, **kwargs):
         if self.thinking:
@@ -259,35 +260,36 @@ class Kimi:
             messages=messages,
             tools=tools,
             extra_body={"thinking": thinking},
+            timeout=self.timeout,
             **kwargs
         )
         responses = responses.model_dump()
         return responses
 
 
-def client(model, user, api_key, base_url=None, thinking=True, served_model=None):
+def client(model, user, api_key, base_url=None, thinking=True, served_model=None, request_timeout=3600):
     if served_model is not None and model != "Qwen3.8-27B":
         raise ValueError("--served_model is only supported with --model Qwen3.8-27B")
     match model:
         case 'GPT-5.2':
-            return GPT(user=user, api_key=api_key, base_url=base_url, model=f'api_azure_openai_gpt-5.2', thinking=thinking)
+            return GPT(user=user, api_key=api_key, base_url=base_url, model=f'api_azure_openai_gpt-5.2', thinking=thinking, timeout=request_timeout)
         case 'GPT-5.1':
-            return GPT(user=user, api_key=api_key, base_url=base_url, model=f'api_azure_openai_gpt-5.1', thinking=thinking)
+            return GPT(user=user, api_key=api_key, base_url=base_url, model=f'api_azure_openai_gpt-5.1', thinking=thinking, timeout=request_timeout)
         case 'OpenAI o3':
-            return Openai(user=user, api_key=api_key, base_url=base_url, model=f'api_azure_openai_o3', thinking=thinking)
+            return Openai(user=user, api_key=api_key, base_url=base_url, model=f'api_azure_openai_o3', thinking=thinking, timeout=request_timeout)
         case 'Seed-2.0-Pro':
-            return Doubao(user=user, api_key=api_key, base_url=base_url, model=f'api_doubao_doubao-seed-2-0-pro-260215', thinking=thinking)
+            return Doubao(user=user, api_key=api_key, base_url=base_url, model=f'api_doubao_doubao-seed-2-0-pro-260215', thinking=thinking, timeout=request_timeout)
         case 'Qwen3.5-Plus':
-            return Qwen(user=user, api_key=api_key, base_url=base_url, model=f'api_ali_qwen3.5-plus', thinking=thinking)
+            return Qwen(user=user, api_key=api_key, base_url=base_url, model=f'api_ali_qwen3.5-plus', thinking=thinking, timeout=request_timeout)
         case 'Qwen3.8-27B':
-            return QwenInference(api_key=api_key, base_url=base_url, model=served_model or model, thinking=thinking)
+            return QwenInference(api_key=api_key, base_url=base_url, model=served_model or model, thinking=thinking, timeout=request_timeout)
         case 'DeepSeek-V3.2':
-            return Deepseek(user=user, api_key=api_key, base_url=base_url, model=f'api_ali_deepseek-v3.2', thinking=thinking)
+            return Deepseek(user=user, api_key=api_key, base_url=base_url, model=f'api_ali_deepseek-v3.2', thinking=thinking, timeout=request_timeout)
         case 'Claude Opus 4.6':
-            return Claude(user=user, api_key=api_key, base_url=base_url, model=f'api_aws_third_anthropic.claude-opus-4-6-v1', thinking=thinking)
+            return Claude(user=user, api_key=api_key, base_url=base_url, model=f'api_aws_third_anthropic.claude-opus-4-6-v1', thinking=thinking, timeout=request_timeout)
         case 'Gemini 3 Pro':
-            return Gemini(user=user, api_key=api_key, base_url=base_url, model=f'api_google_gemini-3-pro-preview', thinking=thinking)
+            return Gemini(user=user, api_key=api_key, base_url=base_url, model=f'api_google_gemini-3-pro-preview', thinking=thinking, timeout=request_timeout)
         case 'Kimi K2.5':
-            return Kimi(user=user, api_key=api_key, base_url=base_url, model=f'kimi-k2.5', thinking=thinking)
+            return Kimi(user=user, api_key=api_key, base_url=base_url, model=f'kimi-k2.5', thinking=thinking, timeout=request_timeout)
         case _:
             raise ValueError(f"model {model} is not supported")

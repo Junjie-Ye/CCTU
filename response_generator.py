@@ -17,14 +17,13 @@ import argparse
 import json
 import os
 from utils.client import client
-from utils.utils import get_feedback_tools
+from utils.utils import get_feedback_tools, iter_jsonl
 from utils.constraint_checker import DialogueConstraintChecker
 from tqdm import tqdm
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import time
 import random
 from copy import deepcopy
-import traceback
 
 
 def get_feedback(message, sample, checker: DialogueConstraintChecker):
@@ -69,7 +68,12 @@ def sample_process(sample, args):
         while times < args.max_retries:
             try:
                 responses = None
+                started = time.monotonic()
+                if args.verbose:
+                    tqdm.write(f"[{id}] turn {checker.round + 1}: requesting, attempt {times + 1}/{args.max_retries}")
                 responses = args.client.chat(messages=messages, tools=tools)
+                if args.verbose:
+                    tqdm.write(f"[{id}] response received after {time.monotonic() - started:.1f}s")
                 if responses.get("choices", None) and len(responses["choices"]) > 0:
                     if responses["choices"][0].get("message", None):
                         tmp_message = responses["choices"][0]["message"]
@@ -81,21 +85,21 @@ def sample_process(sample, args):
                         if finish:
                             return id, messages
                         break
+                raise ValueError("Server returned no choices/message")
             except Exception as e:
+                status = getattr(e, 'status_code', None)
+                if status in (401, 403):
+                    raise RuntimeError(f"Authentication/permission failure (HTTP {status}); check --api_key and model access") from None
                 if any(i in str(e) for i in ["contain inappropriate content", "The response was filtered due to the prompt triggering", "The request was rejected because it was considered high risk", "The text field in the ContentBlock object at messages.1.content.0 is blank"]):
                     return id, messages
                 times += 1
-                time.sleep(1 + random.random())
+                error = f"{type(e).__name__}" + (f" (HTTP {status})" if status else "")
+                tqdm.write(f"[{id}] attempt {times}/{args.max_retries} failed after {time.monotonic() - started:.1f}s: {error}")
                 if times == args.max_retries:
-                    if responses:
-                        print(id, json.dumps(
-                            responses, ensure_ascii=False, indent=2), flush=True)
-                    else:
-                        print(id, json.dumps(
-                            messages, ensure_ascii=False, indent=2), flush=True)
-                    traceback.print_exc()
-                    print(id, e, flush=True)
+                    tqdm.write(f"[{id}] attempts exhausted; case not saved and will be retried on restart")
                     finish = True
+                else:
+                    time.sleep(1 + random.random())
 
     return id, None
 
@@ -117,10 +121,16 @@ def parse_args():
 
     parser.add_argument('--max_workers', type=int, default=4)
     parser.add_argument('--max_retries', type=int, default=15)
+    parser.add_argument('--request_timeout', type=float, default=120,
+                        help='Network timeout per API attempt in seconds (default: 120)')
+    parser.add_argument('--verbose', action='store_true',
+                        help='Print each case/turn request and response timing')
     parser.add_argument('--start_id', type=int, default=0)
     parser.add_argument('--end_id', type=int, default=-1)
 
     args = parser.parse_args()
+    if args.request_timeout <= 0 or args.max_retries <= 0:
+        parser.error("--request_timeout and --max_retries must be positive")
     if args.model == "Qwen3.8-27B" and not args.base_url:
         parser.error("--base_url is required for Qwen3.8-27B")
     if args.served_model is not None and args.model != "Qwen3.8-27B":
@@ -149,8 +159,7 @@ def main():
     args.output_file = os.path.join(args.output_dir, "response.jsonl")
     ids = []
     if os.path.exists(args.output_file):
-        with open(args.output_file, "r") as f:
-            ids = [json.loads(line)["id"] for line in f.readlines()]
+        ids = [row["id"] for row in iter_jsonl(args.output_file, fallback_encoding="cp1252")]
 
     process_data = [item for item in data if item["id"] not in ids]
     if len(process_data) == 0:
@@ -162,20 +171,36 @@ def main():
 
     args.client = client(model=args.model, user=args.user,
                          api_key=args.api_key, base_url=args.base_url, thinking=args.thinking,
-                         served_model=args.served_model)
+                         served_model=args.served_model, request_timeout=args.request_timeout)
+    # The outer loop owns retries; avoid silently multiplying attempts in the SDK.
+    args.client.client.max_retries = 0
     print(
         f"Generating responses for {args.model}, length={len(process_data)}!")
 
-    with ThreadPoolExecutor(max_workers=args.max_workers) as executor:
-        futures = [executor.submit(sample_process, sample, args)
-                   for sample in process_data]
-        for future in tqdm(as_completed(futures), total=len(futures)):
-            id, messages = future.result()
-            if messages:
-                with open(args.output_file, "a") as f:
-                    f.write(json.dumps(
-                        {"id": id, "messages": messages}, ensure_ascii=False) + "\n")
-                    f.flush()
+    executor = ThreadPoolExecutor(max_workers=args.max_workers)
+    failed = 0
+    try:
+        pending = {executor.submit(sample_process, sample, args) for sample in process_data}
+        with tqdm(total=len(pending), unit="case") as progress:
+            while pending:
+                done, pending = wait(pending, timeout=1, return_when=FIRST_COMPLETED)
+                for future in done:
+                    id, messages = future.result()
+                    if messages:
+                        with open(args.output_file, "a", encoding="utf-8") as f:
+                            f.write(json.dumps({"id": id, "messages": messages}, ensure_ascii=False) + "\n")
+                    else:
+                        failed += 1
+                    progress.update(1)
+                progress.set_postfix(pending=len(pending), failed=failed, refresh=False)
+                progress.refresh()
+    except BaseException:
+        executor.shutdown(wait=False, cancel_futures=True)
+        raise
+    else:
+        executor.shutdown(wait=True)
+    if failed:
+        raise SystemExit(f"{failed} case(s) failed to generate. Restart to retry them; saved cases will be skipped.")
     print(f"Done for Generation!")
 
 
