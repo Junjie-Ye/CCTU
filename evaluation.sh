@@ -6,6 +6,7 @@ detail=false
 verbose=false
 constraint_reminders=false
 tool_planning=false
+recovery_guidance=false
 
 while [[ "$1" != "" ]]; do
     case $1 in
@@ -71,6 +72,9 @@ while [[ "$1" != "" ]]; do
         --tool_planning )
             tool_planning=true
             ;;
+        --recovery_guidance )
+            recovery_guidance=true
+            ;;
         --verbose )
             verbose=true
             ;;
@@ -105,6 +109,7 @@ PY_ARGS=()
 $thinking && PY_ARGS+=(--thinking)
 $constraint_reminders && PY_ARGS+=(--constraint_reminders)
 $tool_planning && PY_ARGS+=(--tool_planning)
+$recovery_guidance && PY_ARGS+=(--recovery_guidance)
 $verbose && PY_ARGS+=(--verbose)
 
 printf 'Running: python response_generator.py'

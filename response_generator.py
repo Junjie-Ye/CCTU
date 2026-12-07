@@ -21,6 +21,7 @@ from utils.utils import get_feedback_tools, iter_jsonl
 from utils.constraint_checker import DialogueConstraintChecker
 from utils.agent_extensions.reminders import build_reminder
 from utils.agent_extensions.planner import build_plan
+from utils.agent_extensions.recovery import RecoveryTracker
 from tqdm import tqdm
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import time
@@ -54,17 +55,22 @@ def get_feedback(message, sample, checker: DialogueConstraintChecker):
     return finish, feedback
 
 
-def build_guidance(checker, args):
+def build_guidance(checker, args, recovery=None):
     """Return this turn's optional guidance text, or None when it is disabled.
 
-    Both builders only read the checker (the planner previews on deep copies),
-    so guidance never changes validation, counters, or tool execution.
+    All builders only read the checker or the already-recorded feedback (the
+    planner previews on deep copies), so guidance never changes validation,
+    counters, tool execution, or the original tool/validation messages.
     """
     parts = []
     if getattr(args, 'constraint_reminders', False):
         parts.append(build_reminder(checker))
     if getattr(args, 'tool_planning', False):
         parts.append(build_plan(checker))
+    if recovery is not None:
+        recovery_text = recovery.guidance()
+        if recovery_text:
+            parts.append(recovery_text)
     return "\n\n".join(parts) if parts else None
 
 
@@ -78,20 +84,22 @@ def sample_process(sample, args):
         validators_dir=args.input_dir,
     )
 
+    # Recovery guidance only reacts to recorded feedback; corrections still go
+    # through normal, counted assistant turns.
+    recovery = RecoveryTracker() if getattr(args, 'recovery_guidance', False) else None
     guidance_indices = set()
     finish = False
     while not finish:
-        guidance_text = build_guidance(checker, args)
+        guidance_text = build_guidance(checker, args, recovery)
+        # Keep guidance in the saved transcript, but send only the latest
+        # message so obsolete budgets, plans and recovery notes do not
+        # accumulate in context (recovery may have nothing to say this turn).
+        request_messages = [m for i, m in enumerate(messages) if i not in guidance_indices]
         if guidance_text is not None:
-            # Keep guidance in the saved transcript, but send only the latest
-            # message so obsolete budgets and plans do not accumulate in context.
-            request_messages = [m for i, m in enumerate(messages) if i not in guidance_indices]
             guidance = {"role": "user", "content": guidance_text}
             guidance_indices.add(len(messages))
             messages.append(guidance)
             request_messages.append(guidance)
-        else:
-            request_messages = messages
         times = 0
         while times < args.max_retries:
             try:
@@ -110,6 +118,8 @@ def sample_process(sample, args):
                         finish, feedback = get_feedback(
                             tmp_message, sample, checker)
                         messages.extend(deepcopy(feedback))
+                        if recovery is not None:
+                            recovery.observe(tmp_message, feedback)
                         if finish:
                             return id, messages
                         break
@@ -146,6 +156,8 @@ def parse_args():
                         help='Add dynamic budget and response-constraint reminders (disabled by default)')
     parser.add_argument('--tool_planning', action='store_true',
                         help='Preview candidate tool calls against the constraints before each turn (disabled by default)')
+    parser.add_argument('--recovery_guidance', action='store_true',
+                        help='Add targeted next-step guidance after failed calls or rejected answers (disabled by default)')
 
     parser.add_argument('--input_dir', type=str, default='data')
     parser.add_argument('--output_dir', type=str, required=True)
@@ -196,6 +208,8 @@ def main():
                 raise SystemExit("Output contains a different constraint-reminder mode. Use a separate --output_dir for baseline and reminder runs.")
             if bool(row.get("tool_planning", False)) != args.tool_planning:
                 raise SystemExit("Output contains a different tool-planning mode. Use a separate --output_dir for baseline and planning runs.")
+            if bool(row.get("recovery_guidance", False)) != args.recovery_guidance:
+                raise SystemExit("Output contains a different recovery-guidance mode. Use a separate --output_dir for baseline and recovery runs.")
             ids.append(row["id"])
 
     process_data = [item for item in data if item["id"] not in ids]
@@ -229,6 +243,8 @@ def main():
                             record["constraint_reminders"] = True
                         if args.tool_planning:
                             record["tool_planning"] = True
+                        if args.recovery_guidance:
+                            record["recovery_guidance"] = True
                         with open(args.output_file, "a", encoding="utf-8") as f:
                             f.write(json.dumps(record, ensure_ascii=False) + "\n")
                     else:

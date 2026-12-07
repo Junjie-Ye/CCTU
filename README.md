@@ -229,6 +229,35 @@ Because planning aims to prevent violations rather than repair them, gains
 should appear mainly in PSR. Planning makes no extra model requests; the
 guidance does add input tokens.
 
+### Targeted recovery guidance (optional)
+
+Add `--recovery_guidance` to follow a failed turn with a short, concrete next
+step. The tracker (`utils/agent_extensions/recovery.py`) reads the feedback the
+loop already produced and recognizes:
+
+- missing, extra or invalid tool arguments and malformed JSON arguments;
+- exhausted total or per-tool call limits, and too many parallel calls;
+- tool-order / parallel-group violations;
+- tool errors and clearly identified "no result" responses (for example
+  `No data available...`, `not found`, or an empty `[]` / `{}`);
+- rejected final answers: format (e.g. JSON wrapped in code fences), length,
+  punctuation, identifiers, and answers given before the minimum turns/calls.
+
+Unsuccessful calls are tracked by tool name plus normalized JSON arguments
+(key order and spacing ignored). When the same failing call is repeated, the
+guidance says `Do not repeat these unchanged arguments`; a fenced JSON answer
+gets `Return raw JSON without code fences.`
+
+The guidance is a separate user message; tool results, validation messages and
+their call IDs are kept unchanged, so the original errors stay in the
+transcript and a case corrected after a violation still fails PSR. Corrections
+happen through the model's own next turn, which counts like any other turn:
+no answer is rewritten and no extra request is made. As with the other
+options, only the latest guidance is sent, records contain
+`"recovery_guidance": true`, and outputs of different modes cannot be mixed.
+Combined with the other options, the recovery note follows the reminder and
+plan in the same message. Gains are expected mainly in SR.
+
 ## License
 
 The code is licensed under the [Apache License 2.0](LICENSE).
