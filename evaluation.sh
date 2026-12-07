@@ -5,6 +5,7 @@ overload=false
 detail=false
 verbose=false
 constraint_reminders=false
+tool_planning=false
 
 while [[ "$1" != "" ]]; do
     case $1 in
@@ -67,6 +68,9 @@ while [[ "$1" != "" ]]; do
         --constraint_reminders )
             constraint_reminders=true
             ;;
+        --tool_planning )
+            tool_planning=true
+            ;;
         --verbose )
             verbose=true
             ;;
@@ -100,6 +104,7 @@ PY_ARGS=()
 
 $thinking && PY_ARGS+=(--thinking)
 $constraint_reminders && PY_ARGS+=(--constraint_reminders)
+$tool_planning && PY_ARGS+=(--tool_planning)
 $verbose && PY_ARGS+=(--verbose)
 
 printf 'Running: python response_generator.py'

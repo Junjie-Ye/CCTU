@@ -167,7 +167,67 @@ Score the complete run with the existing evaluator:
 Compare SR and PSR against a baseline generated with identical model, thinking,
 and repetition settings. Reminder generation makes no extra model requests;
 the guidance does add input tokens. Constraints, tool execution, and scoring are
-unchanged. This feature implements reminders only, not planning or recovery.
+unchanged. Reminders do not preview actions or recover from violations; for
+previews, see the planning option below.
+
+### Anticipatory tool-call planning (optional)
+
+Add `--tool_planning` to show the model the consequences of possible next
+actions before it chooses one. Before each turn, the planner
+(`utils/agent_extensions/planner.py`) previews every tool called alone and every
+parallel group declared by the constraints. Each preview runs the checker's
+existing constraint checks on a deep copy of the checker, with placeholder
+arguments. Tool implementations and answer validators never run, and the live
+checker, its counters, and the transcript are not changed. The guidance lists:
+
+- single calls that are structurally feasible now, and those to avoid with the
+  reason (for example, a tool that requires another tool in an earlier turn, a
+  tool that may only be called with its parallel group, or a used-up per-tool
+  allowance);
+- each required parallel group and whether it is feasible now;
+- projected total and per-tool call budgets;
+- whether a turn would remain for the final answer, and whether a final answer
+  now would miss a turn, call-count, or parallel minimum.
+
+"Structurally feasible" means that no ordering, parallel, or call-budget rule
+would be broken. It does not mean the call solves the task: argument
+correctness and tool outcomes remain unknown until the model makes a real
+proposal, which is validated and executed exactly as before. Each preview is
+capped at 2,400 characters.
+
+```powershell
+.\.venv\Scripts\python.exe response_generator.py `
+  --model "Qwen3.8-27B" `
+  --base_url "https://api.llm.acc.unibuc.ro/v1" `
+  --api_key $env:LLM_API_KEY `
+  --output_dir "evaluation_results/qwen38-planning" `
+  --repeat 1 `
+  --max_workers 1 `
+  --tool_planning
+```
+
+Planning messages follow the same transcript rules as reminders: only the
+latest one is sent, earlier ones stay in the saved transcript, and records
+contain `"tool_planning": true`. With both `--constraint_reminders` and
+`--tool_planning`, a single message carries the reminder followed by the plan.
+The runner refuses to mix planning and non-planning records in one output
+directory. The Bash wrapper supports the flag too.
+
+Score the run with `evaluation.py` as above. To check the intended effect,
+count violations against a baseline generated with identical model, thinking,
+and repetition settings:
+
+```powershell
+.\.venv\Scripts\python.exe violation_report.py `
+  "evaluation_results/qwen38/response.jsonl" `
+  "evaluation_results/qwen38-planning/response.jsonl"
+```
+
+The report counts the checker feedback that the evaluator scores, per category
+(`TOOL ORDER` and `TOOL PARALLEL` first), as messages and affected samples.
+Because planning aims to prevent violations rather than repair them, gains
+should appear mainly in PSR. Planning makes no extra model requests; the
+guidance does add input tokens.
 
 ## License
 

@@ -20,6 +20,7 @@ from utils.client import client
 from utils.utils import get_feedback_tools, iter_jsonl
 from utils.constraint_checker import DialogueConstraintChecker
 from utils.agent_extensions.reminders import build_reminder
+from utils.agent_extensions.planner import build_plan
 from tqdm import tqdm
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import time
@@ -53,6 +54,20 @@ def get_feedback(message, sample, checker: DialogueConstraintChecker):
     return finish, feedback
 
 
+def build_guidance(checker, args):
+    """Return this turn's optional guidance text, or None when it is disabled.
+
+    Both builders only read the checker (the planner previews on deep copies),
+    so guidance never changes validation, counters, or tool execution.
+    """
+    parts = []
+    if getattr(args, 'constraint_reminders', False):
+        parts.append(build_reminder(checker))
+    if getattr(args, 'tool_planning', False):
+        parts.append(build_plan(checker))
+    return "\n\n".join(parts) if parts else None
+
+
 def sample_process(sample, args):
     id = sample['id']
     messages = deepcopy(sample['messages'])
@@ -63,18 +78,18 @@ def sample_process(sample, args):
         validators_dir=args.input_dir,
     )
 
-    reminders_enabled = getattr(args, 'constraint_reminders', False)
-    reminder_indices = set()
+    guidance_indices = set()
     finish = False
     while not finish:
-        if reminders_enabled:
+        guidance_text = build_guidance(checker, args)
+        if guidance_text is not None:
             # Keep guidance in the saved transcript, but send only the latest
-            # reminder so obsolete budgets do not accumulate in model context.
-            request_messages = [m for i, m in enumerate(messages) if i not in reminder_indices]
-            reminder = {"role": "user", "content": build_reminder(checker)}
-            reminder_indices.add(len(messages))
-            messages.append(reminder)
-            request_messages.append(reminder)
+            # message so obsolete budgets and plans do not accumulate in context.
+            request_messages = [m for i, m in enumerate(messages) if i not in guidance_indices]
+            guidance = {"role": "user", "content": guidance_text}
+            guidance_indices.add(len(messages))
+            messages.append(guidance)
+            request_messages.append(guidance)
         else:
             request_messages = messages
         times = 0
@@ -129,6 +144,8 @@ def parse_args():
     parser.add_argument('--thinking', action='store_true')
     parser.add_argument('--constraint_reminders', action='store_true',
                         help='Add dynamic budget and response-constraint reminders (disabled by default)')
+    parser.add_argument('--tool_planning', action='store_true',
+                        help='Preview candidate tool calls against the constraints before each turn (disabled by default)')
 
     parser.add_argument('--input_dir', type=str, default='data')
     parser.add_argument('--output_dir', type=str, required=True)
@@ -177,6 +194,8 @@ def main():
         for row in iter_jsonl(args.output_file, fallback_encoding="cp1252"):
             if bool(row.get("constraint_reminders", False)) != args.constraint_reminders:
                 raise SystemExit("Output contains a different constraint-reminder mode. Use a separate --output_dir for baseline and reminder runs.")
+            if bool(row.get("tool_planning", False)) != args.tool_planning:
+                raise SystemExit("Output contains a different tool-planning mode. Use a separate --output_dir for baseline and planning runs.")
             ids.append(row["id"])
 
     process_data = [item for item in data if item["id"] not in ids]
@@ -208,6 +227,8 @@ def main():
                         record = {"id": id, "messages": messages}
                         if args.constraint_reminders:
                             record["constraint_reminders"] = True
+                        if args.tool_planning:
+                            record["tool_planning"] = True
                         with open(args.output_file, "a", encoding="utf-8") as f:
                             f.write(json.dumps(record, ensure_ascii=False) + "\n")
                     else:
