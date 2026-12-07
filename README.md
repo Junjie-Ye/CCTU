@@ -125,6 +125,50 @@ The evaluator requires a complete dataset run and the same `--repeat` value
 as generation. The Bash wrapper also supports `--model Qwen3.8-27B`,
 `--base_url`, and `--served_model` for full runs.
 
+### Dynamic constraint reminders (optional)
+
+Add `--constraint_reminders` to enable reminders of remaining turns, total and
+per-tool call allowances, unmet minimums, and final-answer length/format/content
+requirements. Limits come from the existing checker; reminders do not execute
+validators, consume turns, change counters, or access reference answers. Unlimited
+allowances are stated explicitly. Each reminder is capped at 2,400 characters;
+the original task instructions remain authoritative when a reminder is shortened.
+
+Example using a separate output directory for the experiment:
+
+```powershell
+.\.venv\Scripts\python.exe response_generator.py `
+  --model "Qwen3.8-27B" `
+  --base_url "https://api.llm.acc.unibuc.ro/v1" `
+  --api_key $env:LLM_API_KEY `
+  --output_dir "evaluation_results/qwen38-reminders" `
+  --repeat 1 `
+  --max_workers 1 `
+  --constraint_reminders
+```
+
+Only the latest reminder is sent with each request, after all preceding tool
+results. The saved transcript retains earlier reminders for inspection; API
+retries reuse the same reminder. Enabled records also contain
+`"constraint_reminders": true`. The runner refuses to mix baseline and enabled
+records in one output directory. Without the flag, baseline behavior and the
+original record format remain unchanged. The Bash wrapper supports the flag too.
+
+Score the complete run with the existing evaluator:
+
+```powershell
+.\.venv\Scripts\python.exe evaluation.py `
+  --input_response_data "evaluation_results/qwen38-reminders/response.jsonl" `
+  --output_file "evaluation_results/qwen38-reminders/eval_result.json" `
+  --repeat 1 `
+  --detail
+```
+
+Compare SR and PSR against a baseline generated with identical model, thinking,
+and repetition settings. Reminder generation makes no extra model requests;
+the guidance does add input tokens. Constraints, tool execution, and scoring are
+unchanged. This feature implements reminders only, not planning or recovery.
+
 ## License
 
 The code is licensed under the [Apache License 2.0](LICENSE).

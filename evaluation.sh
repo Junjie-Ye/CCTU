@@ -4,6 +4,7 @@ thinking=false
 overload=false
 detail=false
 verbose=false
+constraint_reminders=false
 
 while [[ "$1" != "" ]]; do
     case $1 in
@@ -63,6 +64,9 @@ while [[ "$1" != "" ]]; do
         --thinking )
             thinking=true
             ;;
+        --constraint_reminders )
+            constraint_reminders=true
+            ;;
         --verbose )
             verbose=true
             ;;
@@ -95,6 +99,7 @@ PY_ARGS=()
 [[ -n "$request_timeout" ]] && PY_ARGS+=(--request_timeout "$request_timeout")
 
 $thinking && PY_ARGS+=(--thinking)
+$constraint_reminders && PY_ARGS+=(--constraint_reminders)
 $verbose && PY_ARGS+=(--verbose)
 
 printf 'Running: python response_generator.py'

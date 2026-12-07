@@ -19,6 +19,7 @@ import os
 from utils.client import client
 from utils.utils import get_feedback_tools, iter_jsonl
 from utils.constraint_checker import DialogueConstraintChecker
+from utils.agent_extensions.reminders import build_reminder
 from tqdm import tqdm
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import time
@@ -62,8 +63,20 @@ def sample_process(sample, args):
         validators_dir=args.input_dir,
     )
 
+    reminders_enabled = getattr(args, 'constraint_reminders', False)
+    reminder_indices = set()
     finish = False
     while not finish:
+        if reminders_enabled:
+            # Keep guidance in the saved transcript, but send only the latest
+            # reminder so obsolete budgets do not accumulate in model context.
+            request_messages = [m for i, m in enumerate(messages) if i not in reminder_indices]
+            reminder = {"role": "user", "content": build_reminder(checker)}
+            reminder_indices.add(len(messages))
+            messages.append(reminder)
+            request_messages.append(reminder)
+        else:
+            request_messages = messages
         times = 0
         while times < args.max_retries:
             try:
@@ -71,7 +84,7 @@ def sample_process(sample, args):
                 started = time.monotonic()
                 if args.verbose:
                     tqdm.write(f"[{id}] turn {checker.round + 1}: requesting, attempt {times + 1}/{args.max_retries}")
-                responses = args.client.chat(messages=messages, tools=tools)
+                responses = args.client.chat(messages=request_messages, tools=tools)
                 if args.verbose:
                     tqdm.write(f"[{id}] response received after {time.monotonic() - started:.1f}s")
                 if responses.get("choices", None) and len(responses["choices"]) > 0:
@@ -114,6 +127,8 @@ def parse_args():
     parser.add_argument('--api_key', type=str, default=None)
     parser.add_argument('--base_url', type=str, default=None)
     parser.add_argument('--thinking', action='store_true')
+    parser.add_argument('--constraint_reminders', action='store_true',
+                        help='Add dynamic budget and response-constraint reminders (disabled by default)')
 
     parser.add_argument('--input_dir', type=str, default='data')
     parser.add_argument('--output_dir', type=str, required=True)
@@ -159,7 +174,10 @@ def main():
     args.output_file = os.path.join(args.output_dir, "response.jsonl")
     ids = []
     if os.path.exists(args.output_file):
-        ids = [row["id"] for row in iter_jsonl(args.output_file, fallback_encoding="cp1252")]
+        for row in iter_jsonl(args.output_file, fallback_encoding="cp1252"):
+            if bool(row.get("constraint_reminders", False)) != args.constraint_reminders:
+                raise SystemExit("Output contains a different constraint-reminder mode. Use a separate --output_dir for baseline and reminder runs.")
+            ids.append(row["id"])
 
     process_data = [item for item in data if item["id"] not in ids]
     if len(process_data) == 0:
@@ -187,8 +205,11 @@ def main():
                 for future in done:
                     id, messages = future.result()
                     if messages:
+                        record = {"id": id, "messages": messages}
+                        if args.constraint_reminders:
+                            record["constraint_reminders"] = True
                         with open(args.output_file, "a", encoding="utf-8") as f:
-                            f.write(json.dumps({"id": id, "messages": messages}, ensure_ascii=False) + "\n")
+                            f.write(json.dumps(record, ensure_ascii=False) + "\n")
                     else:
                         failed += 1
                     progress.update(1)

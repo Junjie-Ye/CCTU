@@ -88,8 +88,8 @@ class QwenInferenceTests(unittest.TestCase):
             'constraints_list': [], 'unsolved_set': json.dumps({'lookup': ['42']}),
             'data_source': 'Single-Hop',
         }
-        for thinking in (False, True):
-            with self.subTest(thinking=thinking), tempfile.TemporaryDirectory() as tmp:
+        for thinking, reminders in ((False, False), (True, False), (False, True)):
+            with self.subTest(thinking=thinking, reminders=reminders), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
                 (work / 'input_data.jsonl').write_text(json.dumps(sample) + '\n', encoding='utf-8')
                 output = work / 'output'
@@ -101,6 +101,8 @@ class QwenInferenceTests(unittest.TestCase):
                 ]
                 if thinking:
                     args += ['--thinking', '--served_model', 'custom/qwen', '--api_key', 'test-key']
+                if reminders:
+                    args += ['--constraint_reminders']
                 self.requests.clear()
                 generated = self.run_script(*args)
                 self.assertEqual(generated.returncode, 0, generated.stderr)
@@ -111,8 +113,13 @@ class QwenInferenceTests(unittest.TestCase):
                     self.assertEqual(body['model'], 'custom/qwen' if thinking else 'Qwen3.8-27B')
                     self.assertEqual(body['tools'], json.loads(sample['tools']))
                     self.assertEqual(body['chat_template_kwargs'], {'enable_thinking': thinking})
-                tool_message = self.requests[1][2]['messages'][-1]
+                    reminder_count = sum((m.get('content') or '').startswith('[Current constraint reminder]')
+                                         for m in body['messages'])
+                    self.assertEqual(reminder_count, int(reminders))
+                tool_message = next(m for m in self.requests[1][2]['messages'] if m['role'] == 'tool')
                 self.assertEqual(tool_message, {'role': 'tool', 'content': '42', 'tool_call_id': 'call_1'})
+                saved = json.loads((output / 'response.jsonl').read_text(encoding='utf-8'))
+                self.assertEqual(saved.get('constraint_reminders', False), reminders)
 
                 scored = self.run_script(
                     'evaluation.py', '--input_dir', str(work), '--repeat', '1',
