@@ -167,7 +167,67 @@ Score the complete run with the existing evaluator:
 Compare SR and PSR against a baseline generated with identical model, thinking,
 and repetition settings. Reminder generation makes no extra model requests;
 the guidance does add input tokens. Constraints, tool execution, and scoring are
-unchanged. This feature implements reminders only; see the experiment modes below.
+unchanged. Reminders do not preview actions or recover from violations; for
+previews, see the planning option below.
+
+### Anticipatory tool-call planning (optional)
+
+Add `--tool_planning` to show the model the consequences of possible next
+actions before it chooses one. Before each turn, the planner
+(`utils/agent_extensions/planner.py`) previews every tool called alone and every
+parallel group declared by the constraints. Each preview runs the checker's
+existing constraint checks on a deep copy of the checker, with placeholder
+arguments. Tool implementations and answer validators never run, and the live
+checker, its counters, and the transcript are not changed. The guidance lists:
+
+- single calls that are structurally feasible now, and those to avoid with the
+  reason (for example, a tool that requires another tool in an earlier turn, a
+  tool that may only be called with its parallel group, or a used-up per-tool
+  allowance);
+- each required parallel group and whether it is feasible now;
+- projected total and per-tool call budgets;
+- whether a turn would remain for the final answer, and whether a final answer
+  now would miss a turn, call-count, or parallel minimum.
+
+"Structurally feasible" means that no ordering, parallel, or call-budget rule
+would be broken. It does not mean the call solves the task: argument
+correctness and tool outcomes remain unknown until the model makes a real
+proposal, which is validated and executed exactly as before. Each preview is
+capped at 2,400 characters.
+
+```powershell
+.\.venv\Scripts\python.exe response_generator.py `
+  --model "Qwen3.8-27B" `
+  --base_url "https://api.llm.acc.unibuc.ro/v1" `
+  --api_key $env:LLM_API_KEY `
+  --output_dir "evaluation_results/qwen38-planning" `
+  --repeat 1 `
+  --max_workers 1 `
+  --tool_planning
+```
+
+Planning messages follow the same transcript rules as reminders: only the
+latest one is sent, earlier ones stay in the saved transcript, and records
+contain `"tool_planning": true`. With both `--constraint_reminders` and
+`--tool_planning`, a single message carries the reminder followed by the plan.
+The runner refuses to mix planning and non-planning records in one output
+directory. The Bash wrapper supports the flag too.
+
+Score the run with `evaluation.py` as above. To check the intended effect,
+count violations against a baseline generated with identical model, thinking,
+and repetition settings:
+
+```powershell
+.\.venv\Scripts\python.exe violation_report.py `
+  "evaluation_results/qwen38/response.jsonl" `
+  "evaluation_results/qwen38-planning/response.jsonl"
+```
+
+The report counts the checker feedback that the evaluator scores, per category
+(`TOOL ORDER` and `TOOL PARALLEL` first), as messages and affected samples.
+Because planning aims to prevent violations rather than repair them, gains
+should appear mainly in PSR. Planning makes no extra model requests; the
+guidance does add input tokens.
 
 ### Controlled experiment modes and comparison reports
 
@@ -175,19 +235,20 @@ Three extensions can be switched on independently; all are disabled by default,
 and with none enabled the generator sends exactly the baseline requests and saves
 the baseline record format.
 
-| Flag | Mode name | Module (owner) |
+| Flag | Mode name | Module |
 |---|---|---|
 | `--constraint_reminders` | `reminders` | `utils/agent_extensions/reminders.py` |
-| `--planning` | `planning` | `utils/agent_extensions/planning.py`, function `build_plan(checker, messages)` |
+| `--tool_planning` | `planning` | `utils/agent_extensions/planner.py` |
 | `--recovery` | `recovery` | `utils/agent_extensions/recovery.py`, function `build_recovery(checker, messages)` |
 
-All three flags together form the `combined` mode. Planning and recovery hooks are
-called once per assistant turn, before the request, with a copy of the transcript.
-They return `None` or guidance text, which is saved as one user message prefixed
-with `[Planning guidance]` or `[Recovery guidance]` and kept in later requests.
-Hooks must not mutate the checker or read reference answers. The integration
-contract is documented in `utils/agent_extensions/experiment.py`. If a flag is
-given before its module exists, the run stops before any request.
+All three flags together form the `combined` mode. Reminders and planning share
+one per-turn guidance message, as described above. The recovery hook is called
+once per assistant turn, before the request, with a copy of the transcript. It
+returns `None` or guidance text, which is saved as one user message prefixed with
+`[Recovery guidance]` and kept in later requests. It must not mutate the checker
+or read reference answers. The integration contract is documented in
+`utils/agent_extensions/experiment.py`. If `--recovery` is given before its module
+exists, the run stops before any request.
 
 Use `--experiment_dir` instead of `--output_dir` to write each mode to its own
 sub-directory (`baseline`, `reminders`, `planning`, `recovery`, `combined`). Every
@@ -212,7 +273,7 @@ bash evaluation.sh --model Qwen3.8-27B --base_url $ENDPOINT --api_key $KEY \
 `--all_modes` runs baseline, each extension alone and the combined version, scores
 each one, then writes `comparison.json` and `comparison.csv` into the experiment
 directory. `--modes "baseline,reminders"` runs only the listed modes (useful while
-planning or recovery is unfinished). Requested modes are checked before any API
+recovery is unfinished). Requested modes are checked before any API
 call. If a mode fails, the others still run and the comparison is still written,
 listing its missing runs, then the script exits with an error. A mode that saved no
 cases appears with 0% coverage rather than being left out. Without `--all_modes` or
@@ -230,13 +291,14 @@ compare existing runs directly:
 The report gives overall and per-scenario SR/PSR (mean ± std over repeats), average
 assistant turns and tool calls per evaluated run, coverage, failed run IDs and
 deltas against the baseline mode. It warns when runs differ in model, thinking,
-repeat, turn limit or dataset.
+repeat, turn limit or dataset. For violation counts per category, use
+`violation_report.py` on the same run directories.
 
 Tests use mocked model responses, including a replay of the recorded Qwen3.8-27B
 transcripts, which must reproduce them exactly with all extensions disabled:
 
 ```bash
-python -m unittest tests.test_experiment_modes tests.test_constraint_reminders tests.test_qwen_inference
+python -m unittest tests.test_experiment_modes tests.test_tool_planning tests.test_constraint_reminders tests.test_qwen_inference
 ```
 
 ## License

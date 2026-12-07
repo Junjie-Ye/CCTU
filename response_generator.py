@@ -22,7 +22,7 @@ from utils.client import client
 from utils.utils import get_feedback_tools, iter_jsonl
 from utils.constraint_checker import DialogueConstraintChecker
 from utils.agent_extensions.experiment import (
-    ExtensionSet, flags_from, mode_name, parse_case_ids, check_case_ids, dataset_fingerprint,
+    ExtensionSet, FLAG_LABELS, flags_from, mode_name, parse_case_ids, check_case_ids, dataset_fingerprint,
 )
 from tqdm import tqdm
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
@@ -130,8 +130,8 @@ def parse_args():
     parser.add_argument('--thinking', action='store_true')
     parser.add_argument('--constraint_reminders', action='store_true',
                         help='Add dynamic budget and response-constraint reminders (disabled by default)')
-    parser.add_argument('--planning', action='store_true',
-                        help='Add planning guidance from utils/agent_extensions/planning.py (disabled by default)')
+    parser.add_argument('--tool_planning', action='store_true',
+                        help='Preview candidate tool calls against the constraints before each turn (disabled by default)')
     parser.add_argument('--recovery', action='store_true',
                         help='Add recovery guidance from utils/agent_extensions/recovery.py (disabled by default)')
 
@@ -266,8 +266,10 @@ def main():
     ids = []
     if os.path.exists(args.output_file):
         for row in iter_jsonl(args.output_file, fallback_encoding="cp1252"):
-            if flags_from(row) != flags_from(args):
-                raise SystemExit(f"Output contains a different extension mode ({mode_name(flags_from(row))}, "
+            saved, requested = flags_from(row), flags_from(args)
+            if saved != requested:
+                label = next(FLAG_LABELS[f] for f in saved if saved[f] != requested[f])
+                raise SystemExit(f"Output contains a different {label} mode (saved {mode_name(saved)}, "
                                  f"requested {args.mode}). Use a separate --output_dir for each mode.")
             ids.append(row["id"])
     write_run_config(os.path.join(args.output_dir, RUN_CONFIG), build_run_config(args, input_data))

@@ -88,8 +88,11 @@ class QwenInferenceTests(unittest.TestCase):
             'constraints_list': [], 'unsolved_set': json.dumps({'lookup': ['42']}),
             'data_source': 'Single-Hop',
         }
-        for thinking, reminders in ((False, False), (True, False), (False, True)):
-            with self.subTest(thinking=thinking, reminders=reminders), tempfile.TemporaryDirectory() as tmp:
+        modes = ((False, False, False), (True, False, False), (False, True, False),
+                 (False, False, True), (False, True, True))
+        for thinking, reminders, planning in modes:
+            with self.subTest(thinking=thinking, reminders=reminders, planning=planning), \
+                    tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
                 (work / 'input_data.jsonl').write_text(json.dumps(sample) + '\n', encoding='utf-8')
                 output = work / 'output'
@@ -103,6 +106,8 @@ class QwenInferenceTests(unittest.TestCase):
                     args += ['--thinking', '--served_model', 'custom/qwen', '--api_key', 'test-key']
                 if reminders:
                     args += ['--constraint_reminders']
+                if planning:
+                    args += ['--tool_planning']
                 self.requests.clear()
                 generated = self.run_script(*args)
                 self.assertEqual(generated.returncode, 0, generated.stderr)
@@ -116,10 +121,14 @@ class QwenInferenceTests(unittest.TestCase):
                     reminder_count = sum((m.get('content') or '').startswith('[Current constraint reminder]')
                                          for m in body['messages'])
                     self.assertEqual(reminder_count, int(reminders))
+                    plan_count = sum('[Tool-call planning preview]' in (m.get('content') or '')
+                                     for m in body['messages'])
+                    self.assertEqual(plan_count, int(planning))
                 tool_message = next(m for m in self.requests[1][2]['messages'] if m['role'] == 'tool')
                 self.assertEqual(tool_message, {'role': 'tool', 'content': '42', 'tool_call_id': 'call_1'})
                 saved = json.loads((output / 'response.jsonl').read_text(encoding='utf-8'))
                 self.assertEqual(saved.get('constraint_reminders', False), reminders)
+                self.assertEqual(saved.get('tool_planning', False), planning)
 
                 scored = self.run_script(
                     'evaluation.py', '--input_dir', str(work), '--repeat', '1',

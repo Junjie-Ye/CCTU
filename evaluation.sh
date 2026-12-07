@@ -5,7 +5,7 @@ overload=false
 detail=false
 verbose=false
 constraint_reminders=false
-planning=false
+tool_planning=false
 recovery=false
 all_modes=false
 
@@ -82,8 +82,8 @@ while [[ "$1" != "" ]]; do
         --constraint_reminders )
             constraint_reminders=true
             ;;
-        --planning )
-            planning=true
+        --tool_planning )
+            tool_planning=true
             ;;
         --recovery )
             recovery=true
@@ -152,12 +152,12 @@ if [[ -n "$modes" ]]; then
         selected_flags+=("$(mode_flags "$m")")
     done
 else
-    selected_flags+=("$constraint_reminders $planning $recovery")
+    selected_flags+=("$constraint_reminders $tool_planning $recovery")
 fi
 for flags in "${selected_flags[@]}"; do
     read -r _r _p _v <<< "$flags"
-    if $_p && [[ ! -f utils/agent_extensions/planning.py ]]; then
-        echo "Planning mode requested but utils/agent_extensions/planning.py does not exist yet"
+    if $_p && [[ ! -f utils/agent_extensions/planner.py ]]; then
+        echo "Planning mode requested but utils/agent_extensions/planner.py does not exist"
         exit 1
     fi
     if $_v && [[ ! -f utils/agent_extensions/recovery.py ]]; then
@@ -170,7 +170,7 @@ done
 mode_name() {
     local parts=()
     $constraint_reminders && parts+=(reminders)
-    $planning && parts+=(planning)
+    $tool_planning && parts+=(planning)
     $recovery && parts+=(recovery)
     if (( ${#parts[@]} == 0 )); then echo baseline
     elif (( ${#parts[@]} == 3 )); then echo combined
@@ -199,7 +199,7 @@ run_one() {
 
     $thinking && PY_ARGS+=(--thinking)
     $constraint_reminders && PY_ARGS+=(--constraint_reminders)
-    $planning && PY_ARGS+=(--planning)
+    $tool_planning && PY_ARGS+=(--tool_planning)
     $recovery && PY_ARGS+=(--recovery)
     $verbose && PY_ARGS+=(--verbose)
 
@@ -237,7 +237,7 @@ run_one() {
 
 if [[ -n "$modes" ]]; then
     for flags in "${selected_flags[@]}"; do
-        read -r constraint_reminders planning recovery <<< "$flags"
+        read -r constraint_reminders tool_planning recovery <<< "$flags"
         echo "=== Mode: $(mode_name) ==="
         run_one || failed_modes+=("$(mode_name)")
     done
