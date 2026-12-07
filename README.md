@@ -167,7 +167,77 @@ Score the complete run with the existing evaluator:
 Compare SR and PSR against a baseline generated with identical model, thinking,
 and repetition settings. Reminder generation makes no extra model requests;
 the guidance does add input tokens. Constraints, tool execution, and scoring are
-unchanged. This feature implements reminders only, not planning or recovery.
+unchanged. This feature implements reminders only; see the experiment modes below.
+
+### Controlled experiment modes and comparison reports
+
+Three extensions can be switched on independently; all are disabled by default,
+and with none enabled the generator sends exactly the baseline requests and saves
+the baseline record format.
+
+| Flag | Mode name | Module (owner) |
+|---|---|---|
+| `--constraint_reminders` | `reminders` | `utils/agent_extensions/reminders.py` |
+| `--planning` | `planning` | `utils/agent_extensions/planning.py`, function `build_plan(checker, messages)` |
+| `--recovery` | `recovery` | `utils/agent_extensions/recovery.py`, function `build_recovery(checker, messages)` |
+
+All three flags together form the `combined` mode. Planning and recovery hooks are
+called once per assistant turn, before the request, with a copy of the transcript.
+They return `None` or guidance text, which is saved as one user message prefixed
+with `[Planning guidance]` or `[Recovery guidance]` and kept in later requests.
+Hooks must not mutate the checker or read reference answers. The integration
+contract is documented in `utils/agent_extensions/experiment.py`. If a flag is
+given before its module exists, the run stops before any request.
+
+Use `--experiment_dir` instead of `--output_dir` to write each mode to its own
+sub-directory (`baseline`, `reminders`, `planning`, `recovery`, `combined`). Every
+run directory gets a `run_config.json` with the mode, extension flags, model,
+thinking, repeat, turn limit, dataset hash, case selection and git commit (API keys
+and users are never saved). A directory created for one mode or setting refuses
+records from another.
+
+Run a subset with `--case_ids "1,4,150"` (all repeats of each case) in
+`response_generator.py`, `evaluation.py` and `compare_results.py`. Subset scores
+use the unchanged `judge()`. Missing runs are listed under `Coverage` and scored as
+failures, never dropped. Full runs without `--case_ids` behave exactly as before.
+
+Recommended order: verify a three-case subset for all modes, then the full run.
+
+```bash
+bash evaluation.sh --model Qwen3.8-27B --base_url $ENDPOINT --api_key $KEY \
+  --experiment_dir evaluation_results/qwen38-exp --repeat 1 --detail \
+  --case_ids "1,4,150" --all_modes
+```
+
+`--all_modes` runs baseline, each extension alone and the combined version, scores
+each one, then writes `comparison.json` and `comparison.csv` into the experiment
+directory. `--modes "baseline,reminders"` runs only the listed modes (useful while
+planning or recovery is unfinished). Requested modes are checked before any API
+call. If a mode fails, the others still run and the comparison is still written,
+listing its missing runs, then the script exits with an error. A mode that saved no
+cases appears with 0% coverage rather than being left out. Without `--all_modes` or
+`--modes`, the wrapper runs the mode selected by the flags.
+Drop `--case_ids` and use a new `--experiment_dir` for the full comparison. To
+compare existing runs directly:
+
+```powershell
+.\.venv\Scripts\python.exe compare_results.py --experiment_dir "evaluation_results/qwen38-exp"
+.\.venv\Scripts\python.exe compare_results.py `
+  --runs "evaluation_results/qwen38" "evaluation_results/qwen38-reminders" `
+  --output "evaluation_results/qwen38-comparison"
+```
+
+The report gives overall and per-scenario SR/PSR (mean ± std over repeats), average
+assistant turns and tool calls per evaluated run, coverage, failed run IDs and
+deltas against the baseline mode. It warns when runs differ in model, thinking,
+repeat, turn limit or dataset.
+
+Tests use mocked model responses, including a replay of the recorded Qwen3.8-27B
+transcripts, which must reproduce them exactly with all extensions disabled:
+
+```bash
+python -m unittest tests.test_experiment_modes tests.test_constraint_reminders tests.test_qwen_inference
+```
 
 ## License
 
