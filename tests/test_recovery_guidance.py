@@ -10,8 +10,9 @@ from unittest.mock import patch
 
 from evaluation import judge, has_if_error_in_text
 from response_generator import sample_process
+from utils.agent_extensions import experiment
 from utils.agent_extensions.recovery import (
-    RECOVERY_HEADER, RecoveryTracker, classify_tool_feedback, normalize_arguments,
+    RECOVERY_HEADER, RecoveryTracker, build_recovery, classify_tool_feedback, normalize_arguments,
     LIMIT_EXHAUSTED, MISSING_ARGUMENT, NO_RESULT, TOOL_ERROR, BAD_JSON_ARGUMENTS,
 )
 
@@ -73,6 +74,26 @@ class RecoveryUnitTests(unittest.TestCase):
                         [{'role': 'tool', 'tool_call_id': 'c2', 'content': '42'}])
         self.assertIsNone(tracker.guidance())
 
+    def test_build_recovery_hook_contract(self):
+        self.assertEqual(RECOVERY_HEADER, experiment.RECOVERY_HEADER)
+        self.assertIs(experiment._load_hook('recovery', 'utils.agent_extensions.recovery', 'build_recovery'),
+                      build_recovery)
+        call = lambda cid: {'role': 'assistant', 'content': None,
+                            'tool_calls': [tool_call(cid, 'search', '{"q": "x"}')]}
+        result = lambda cid: {'role': 'tool', 'tool_call_id': cid, 'content': NO_DATA}
+        messages = [{'role': 'user', 'content': 'task'}]
+        self.assertIsNone(build_recovery(None, messages))
+        messages += [call('c1'), result('c1')]
+        first = build_recovery(None, messages)
+        self.assertIn('returned no result', first)
+        # The persisted guidance message itself is ignored when the state is rebuilt.
+        messages += [{'role': 'user', 'content': first}, call('c2'), result('c2')]
+        before = deepcopy(messages)
+        second = build_recovery(None, messages)
+        self.assertEqual(messages, before)
+        self.assertIn('Do not repeat these unchanged arguments', second)
+        self.assertEqual(build_recovery(None, messages), second)
+
     def test_exhausted_total_limit_only_asks_for_final_answer(self):
         tracker = RecoveryTracker()
         tracker.observe(
@@ -127,7 +148,7 @@ class RecoveryConversationTests(unittest.TestCase):
             return {'choices': [{'message': script.pop(0)}]}
 
         args = SimpleNamespace(client=SimpleNamespace(chat=chat), input_dir=str(self.directory),
-                               max_retries=2, verbose=False, recovery_guidance=recovery)
+                               max_retries=2, verbose=False, recovery=recovery)
         with patch('response_generator.time.sleep'), patch('response_generator.tqdm.write'):
             _, transcript = sample_process(self.sample, args)
         self.assertEqual(script, [], 'the model must only be asked through normal turns')
@@ -165,9 +186,9 @@ class RecoveryConversationTests(unittest.TestCase):
         tool_messages = [m for m in enhanced if m['role'] == 'tool']
         self.assertEqual([(m['tool_call_id'], m['content']) for m in tool_messages[:2]],
                          [('c1', NO_DATA), ('c2', NO_DATA)])
-        # Only the latest guidance is sent with a request.
-        for request in requests:
-            self.assertLessEqual(sum(is_recovery(m) for m in request), 1)
+        # Recovery guidance is persistent (experiment.py contract): later requests keep it.
+        self.assertEqual([m for m in requests[-1] if is_recovery(m)], [m for m in enhanced if is_recovery(m)])
+        self.assertEqual(len([m for m in enhanced if is_recovery(m)]), 2)
         self.assertEqual(judge(enhanced, self.sample), judge(baseline, self.sample))
 
     def test_missing_argument_keeps_validation_message(self):
@@ -221,14 +242,14 @@ class RecoveryConversationTests(unittest.TestCase):
         for saved_mode, requested_mode in ((False, True), (True, False)):
             record = {'id': '0_0', 'messages': []}
             if saved_mode:
-                record['recovery_guidance'] = True
+                record['recovery'] = True
             path.write_text(json.dumps(record) + '\n', encoding='utf-8')
             before = path.read_bytes()
             command = [sys.executable, 'response_generator.py', '--model', 'Qwen3.8-27B',
                        '--base_url', 'http://127.0.0.1:1/v1', '--input_dir', str(self.directory),
                        '--output_dir', str(output), '--repeat', '1']
             if requested_mode:
-                command.append('--recovery_guidance')
+                command.append('--recovery')
             result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=15)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('separate --output_dir', result.stderr)

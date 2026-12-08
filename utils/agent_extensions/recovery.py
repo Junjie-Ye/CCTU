@@ -1,12 +1,17 @@
 """Targeted recovery guidance and repeated-failure detection.
 
+Entry point for the experiment modes (``--recovery``, see experiment.py):
+
+    build_recovery(checker, messages) -> str | None
+
 The tracker only *reads* what the conversation loop already produced: the
-assistant message and the feedback messages returned by the checker, the
+assistant messages and the feedback messages returned by the checker, the
 argument checker and the tool executor. It never edits those messages, never
-changes call IDs, and never issues requests itself. Its output is a short,
-separate guidance text that the loop may show before the model's next normal
-turn, so every correction is still a counted assistant turn and every original
-violation stays in the transcript (a corrected case still fails PSR).
+changes call IDs, never mutates the checker, never reads reference data, and
+never issues requests itself. Its output is a short, separate guidance text
+shown before the model's next normal turn, so every correction is still a
+counted assistant turn and every original violation stays in the transcript
+(a corrected case still fails PSR).
 """
 
 from __future__ import annotations
@@ -323,3 +328,28 @@ class RecoveryTracker:
         if len(text) > MAX_GUIDANCE_CHARS:
             text = text[:MAX_GUIDANCE_CHARS - 3].rsplit("\n", 1)[0] + "\n..."
         return text
+
+
+def build_recovery(checker: Any, messages: List[Dict[str, Any]]) -> Optional[str]:
+    """Hook for experiment.ExtensionSet: guidance for the turn that just ended.
+
+    ``messages`` is a copy of the transcript so far. The tracker is rebuilt from
+    it on every call, so repeated failures are counted across the whole
+    conversation and API retries get the same text. ``checker`` is not used:
+    everything needed is already in the recorded feedback.
+    """
+    tracker = RecoveryTracker()
+    turn: Optional[Dict[str, Any]] = None
+    feedback: List[Dict[str, Any]] = []
+    for message in messages or []:
+        role = message.get("role")
+        if role == "assistant":
+            if turn is not None:
+                tracker.observe(turn, feedback)
+            turn, feedback = message, []
+        elif turn is not None and role in ("tool", "user"):
+            feedback.append(message)
+    if turn is None:
+        return None
+    tracker.observe(turn, feedback)
+    return tracker.guidance()

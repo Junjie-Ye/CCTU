@@ -1,0 +1,11 @@
+run,mode,scenario,SR,SR_std,PSR,PSR_std,delta_SR,delta_PSR,avg_turns,avg_tool_calls,delta_avg_turns,delta_avg_tool_calls,expected_runs,evaluated_runs,coverage_percent
+qwen38,baseline,Overall,19.5,0.0,7.0,0.0,0.0,0.0,8.17,10.03,0.0,0.0,200,200,100.0
+qwen38,baseline,Single-Hop,22.0,0.0,6.0,0.0,0.0,0.0,6.56,6.4,0.0,0.0,50,50,100.0
+qwen38,baseline,Parallel Single-Hop,22.0,0.0,10.0,0.0,0.0,0.0,6.12,7.34,0.0,0.0,50,50,100.0
+qwen38,baseline,Multi-Hop,18.0,0.0,10.0,0.0,0.0,0.0,9.6,10.54,0.0,0.0,50,50,100.0
+qwen38,baseline,Parallel Multi-Hop,16.0,0.0,2.0,0.0,0.0,0.0,10.4,15.84,0.0,0.0,50,50,100.0
+connection-check-5371-28431,reminders+planning,Overall,18.5,0.0,11.0,0.0,-1.0,4.0,7.75,9.24,-0.42,-0.79,200,200,100.0
+connection-check-5371-28431,reminders+planning,Single-Hop,16.0,0.0,8.0,0.0,-6.0,2.0,7.16,7.98,0.6,1.58,50,50,100.0
+connection-check-5371-28431,reminders+planning,Parallel Single-Hop,22.0,0.0,8.0,0.0,0.0,-2.0,6.12,6.78,0.0,-0.56,50,50,100.0
+connection-check-5371-28431,reminders+planning,Multi-Hop,24.0,0.0,22.0,0.0,6.0,12.0,8.3,7.86,-1.3,-2.68,50,50,100.0
+connection-check-5371-28431,reminders+planning,Parallel Multi-Hop,12.0,0.0,6.0,0.0,-4.0,4.0,9.4,14.36,-1.0,-1.48,50,50,100.0
