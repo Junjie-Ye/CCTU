@@ -1,0 +1,31 @@
+{
+  "experiment": {
+    "mode": "reminders+planning",
+    "extensions": {
+      "constraint_reminders": true,
+      "tool_planning": true,
+      "recovery": false
+    },
+    "model": "Qwen3.8-27B",
+    "served_model": null,
+    "thinking": false,
+    "repeat": 1,
+    "max_turns": 20,
+    "dataset_cases": 200,
+    "dataset_sha256": "71ef5039d54e69da06e0afed31bbe52480f38c8c8ad9990efc3559bdd285df56"
+  },
+  "selection": {
+    "case_ids": null,
+    "start_id": 0,
+    "end_id": 200
+  },
+  "runtime": {
+    "base_url": "https://api.llm.acc.unibuc.ro/v1",
+    "git_commit": "d2cdd57b4bb442853c73bd30af34d22c3be3233e",
+    "python": "3.14.2",
+    "max_workers": 1,
+    "max_retries": 2,
+    "request_timeout": 120.0,
+    "updated": "2026-12-08T10:28:18+0200"
+  }
+}
