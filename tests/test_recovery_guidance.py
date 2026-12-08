@@ -46,6 +46,10 @@ class RecoveryUnitTests(unittest.TestCase):
             '{"error": "Invalid date format. Please use YYYY-MM-DD."}': TOOL_ERROR,
             NO_DATA: NO_RESULT,
             '{"error": "Event not found in the database."}': NO_RESULT,
+            '{"error": "No author found for the given description."}': NO_RESULT,
+            '{"error": "No historical event found matching the criteria."}': NO_RESULT,
+            '{"error": "Invalid photo library path. It must be a valid directory path."}': TOOL_ERROR,
+            "an error occured when call f: 'NoneType' object has no attribute 'lower'": TOOL_ERROR,
             '[]': NO_RESULT,
             '{"results": []}': NO_RESULT,
         }

@@ -32,6 +32,7 @@ _ERR_RE = re.compile(r"INSTRUCTION FOLLOWING ERROR:\s*([A-Z0-9 _]+?)\s*NOT FOLLO
 _NO_RESULT_RE = re.compile(
     r"\bno (?:results?|data|matches|matching \w+|records?|entries|information|events?|items?)"
     r"(?: (?:were |was )?(?:found|available|returned))?\b"
+    r"|\bno\s+(?:[\w'-]+\s+){1,3}(?:was |were )?(?:found|available|returned)\b"
     r"|\bnot found\b|\bcould not (?:find|locate)\b|\bcouldn't (?:find|locate)\b"
     r"|\bnothing (?:was )?found\b|\bzero results\b",
     re.I,
